@@ -80,10 +80,30 @@ const SUBJ=['عام','علوم','فيزياء','كيمياء','رياضيات','
 $('#subj').innerHTML=SUBJ.map(s=>`<option>${s}</option>`).join('');
 $('#flt').innerHTML='<option value="">كل المواد</option>'+SUBJ.map(s=>`<option>${s}</option>`).join('');
 $('#flt').onchange=render;
-const uname=n=>'يوزر '+n;
+
+const formatUser=u=>{
+  if(!u)return 'مستخدم';
+  if(typeof u==='string'&&u.trim())return u.trim();
+  if(typeof u==='number')return 'يوزر '+u;
+  return 'مستخدم';
+};
+const extractNum=u=>{
+  if(typeof u==='number')return u;
+  if(typeof u==='string'){const m=u.match(/\d+/);return m?Number(m[0]):null}
+  return null;
+};
 
 let me=null,posts=[],rate={},cms={};
-function err(e){console.error(e);const M={'counter-missing':'العدّاد غير جاهز: لازم ينشأ counters/users بقيمة n=0.','legacy-user-doc':'سجل مستخدم قديم بدون رقم: راجع الإدارة.','permission-denied':'ممنوع حسب قواعد الأمان.'};$('#warn').style.display='block';$('#warn').textContent=(e&&M[e.code])||('صار خطأ: '+(e&&e.code?e.code:'اتصال')+'. جرب مرة تانية.')}
+function err(e){
+  console.error(e);
+  const M={
+    'counter-missing':'العدّاد غير جاهز: لازم ينشأ counters/users بقيمة n=0.',
+    'legacy-user-doc':'سجل مستخدم قديم بدون اسم: راجع الإدارة.',
+    'permission-denied':'ممنوع حسب قواعد الأمان.'
+  };
+  $('#warn').style.display='block';
+  $('#warn').textContent=(e&&M[e.code])||('صار خطأ: '+(e&&e.code?e.code:'اتصال')+'. جرب مرة تانية.');
+}
 
 const app=initializeApp(firebaseConfig),db=getFirestore(app),auth=getAuth(app);
 onSnapshot(query(collection(db,'posts'),orderBy('ts','desc'),limit(100)),s=>{posts=s.docs.map(d=>({id:d.id,...d.data()}));render()},err);
@@ -97,7 +117,10 @@ function showState(u){
   $('#login').classList.toggle('hide',!!u);
   $('#prof').classList.toggle('hide',!(me&&me.pending));
   $('#form').classList.toggle('hide',!(me&&!me.pending));
-  if(me&&!me.pending)$('#who').textContent='داخل كـ '+uname(me.n);
+  if(me&&!me.pending){
+    const num=extractNum(me.username);
+    $('#who').textContent='داخل كـ '+(num?'يوزر '+num:formatUser(me.username));
+  }
 }
 onAuthStateChanged(auth,async u=>{
   me=null;
@@ -110,21 +133,26 @@ onAuthStateChanged(auth,async u=>{
   showState(u);render();
 });
 $('#psave').onclick=async()=>{
+  if(!me||!me.uid){err({code:'permission-denied'});return}
   const g=document.querySelector('[name=gd]:checked').value;
   $('#psave').disabled=true;
   try{
     const cref=doc(db,'counters','users'),uref=doc(db,'users',me.uid);
     const r=await runTransaction(db,async tx=>{
       const u=await tx.get(uref);
-      if(u.exists()){if(typeof u.data().n==='number')return u.data();throw {code:'legacy-user-doc'}}
+      if(u.exists()){
+        if(typeof u.data().username==='string'&&u.data().username.trim())return u.data();
+        throw {code:'legacy-user-doc'};
+      }
       const c=await tx.get(cref);
       if(!c.exists())throw {code:'counter-missing'};
       const n=(c.data().n||0)+1;
+      const username='يوزر '+n;
       tx.update(cref,{n});
-      tx.set(uref,{n,gender:g});
-      return {n,gender:g};
+      tx.set(uref,{username,gender:g});
+      return {username,gender:g};
     });
-    me={uid:me.uid,n:r.n,gender:r.gender};showState(true);render();
+    me={uid:me.uid,username:r.username,gender:r.gender};showState(true);render();
   }catch(e){err(e)}
   $('#psave').disabled=false;
 };
@@ -132,8 +160,18 @@ $('#pub').onclick=async()=>{
   const title=$('#ttl').value.trim(),body=$('#bd').value.trim();
   if(title.length<3||body.length<10){alert('اكتب عنوان وشرح أطول شوي 🙏');return}
   $('#pub').disabled=true;
-  try{await addDoc(collection(db,'posts'),{uid:me.uid,un:me.n,gender:me.gender,subject:$('#subj').value,title,body,ts:serverTimestamp()});$('#ttl').value='';$('#bd').value=''}
-  catch(e){err(e)}
+  try{
+    await addDoc(collection(db,'posts'),{
+      uid:me.uid,
+      user:me.username,
+      gender:me.gender,
+      subject:$('#subj').value,
+      title,
+      body,
+      ts:serverTimestamp()
+    });
+    $('#ttl').value='';$('#bd').value='';
+  }catch(e){err(e)}
   $('#pub').disabled=false;
 };
 $('#list').onclick=async e=>{
@@ -145,7 +183,13 @@ $('#list').onclick=async e=>{
     }else if(b.dataset.a==='cm'){
       const inp=$('#list').querySelector(`[data-c="${b.dataset.p}"]`),t=inp.value.trim();
       if(!t)return;
-      await addDoc(collection(db,'comments'),{postId:b.dataset.p,uid:me.uid,un:me.n,text:t,ts:serverTimestamp()});
+      await addDoc(collection(db,'comments'),{
+        postId:b.dataset.p,
+        uid:me.uid,
+        user:me.username,
+        text:t,
+        ts:serverTimestamp()
+      });
       inp.value='';
     }
   }catch(x){err(x)}
@@ -158,10 +202,11 @@ function render(){
   $('#list').innerHTML=list.length?list.map(p=>{
     const r=rate[p.id]||{sum:0,n:0,mine:0},avg=r.n?(r.sum/r.n).toFixed(1):'-';
     const d=p.ts&&p.ts.toDate?p.ts.toDate().toLocaleDateString('ar'):'';
-    return `<div class="c"><span class="tag">${esc(p.subject)}</span> <span class="meta">${uname(esc(p.un))} · ${p.gender==='f'?'👧 هي':'👦 هو'} · ${d}</span>
+    const author=formatUser(p.user||p.un);
+    return `<div class="c"><span class="tag">${esc(p.subject)}</span> <span class="meta">${esc(author)} · ${p.gender==='f'?'👧 هي':'👦 هو'} · ${d}</span>
     <h2>${esc(p.title)}</h2><div class="body">${esc(p.body)}</div>
     <div class="st">${[1,2,3,4,5].map(n=>`<button data-a="star" data-p="${p.id}" data-n="${n}" class="${n<=r.mine?'on':''}">★</button>`).join('')}<span class="meta">&nbsp;${avg} (${r.n} تقييم)</span></div>
-    ${(cms[p.id]||[]).map(c=>`<div class="cm"><b>${uname(esc(c.un))}</b><br>${esc(c.text)}</div>`).join('')}
+    ${(cms[p.id]||[]).map(c=>`<div class="cm"><b>${esc(formatUser(c.user||c.un))}</b><br>${esc(c.text)}</div>`).join('')}
     <div class="row"><input data-c="${p.id}" maxlength="300" placeholder="اكتب تعليق... (تصحيح أو برافو)"><button class="b sm" data-a="cm" data-p="${p.id}">علّق</button></div></div>`}).join(''):'<p class="meta" style="text-align:center">لسا ما في مشاركات. كن أول واحد! 🌱</p>';
   Object.keys(drafts).forEach(id=>{const i=$('#list').querySelector(`[data-c="${id}"]`);if(i)i.value=drafts[id]});
   if(aid){const i=$('#list').querySelector(`[data-c="${aid}"]`);if(i)i.focus()}
