@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تسجيل تجريبي</title>
+<style>body{font-family:system-ui,Tahoma;background:#111;color:#eee;padding:16px}button{font:inherit;width:100%;padding:14px;border:0;border-radius:10px;background:#3fbf93;color:#000;font-weight:700;margin:8px 0}code{color:#9fd;word-break:break-all}</style></head><body>
+<h3>مشروع التجربة: saraha test</h3>
+<button id="in">دخول بجوجل</button>
+<p id="out">لم تسجّل دخول بعد.</p>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+const firebaseConfig={
+  apiKey:"AIzaSyBItWH9k1n2j1MHS3vFN12b1_ySgUnTDfg",
+  authDomain:"saraha-c1fef.firebaseapp.com",
+  projectId:"saraha-c1fef",
+  storageBucket:"saraha-c1fef.firebasestorage.app",
+  messagingSenderId:"41453328027",
+  appId:"1:41453328027:web:43991a71050a3712fb583e"
+};
+const app=initializeApp(firebaseConfig),auth=getAuth(app);
+const esc=s=>String(s).replace(/</g,'&lt;');
+document.querySelector('#in').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(e=>alert(e.code));
+onAuthStateChanged(auth,u=>{
+  document.querySelector('#out').innerHTML=u
+    ? `داخل كـ: ${esc(u.email||'بدون إيميل')}<br>UID: <code>${esc(u.uid)}</code><br>مشروع: <code>${esc(app.options.projectId)}</code>`
+    : 'لم تسجّل دخول بعد.';
+});
+</script></body></html>
